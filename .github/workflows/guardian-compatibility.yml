@@ -17,9 +17,9 @@ jobs:
       matrix:
         include:
           - revision: baseline
-            commit: e64d808afebb2f50212c1c5d4e84c7d202db894d
+            commit: b6f132bcf8edbd3dd452e3a1b021b8edd747b6d8
           - revision: candidate
-            commit: e14e4bb8b3a373343acb61c7ab86e5f7a7b55866
+            commit: 006c44ae2353fd63001c2c22d5469352666d01a0
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
