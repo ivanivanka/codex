@@ -19,7 +19,7 @@ jobs:
           - revision: baseline
             commit: b6f132bcf8edbd3dd452e3a1b021b8edd747b6d8
           - revision: candidate
-            commit: 006c44ae2353fd63001c2c22d5469352666d01a0
+            commit: 9ec8cb76b2c85473ccf987cc4dbc14a766ea8675
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -68,11 +68,18 @@ jobs:
             -p codex-code-mode-host --bin codex-code-mode-host \
             -p codex-linux-sandbox --bin codex-linux-sandbox \
             -p codex-message-board-mcp --bin codex-message-board-mcp
-      - name: Run Guardian tests
+      - name: Compare core test outcomes
         env:
-          GUARDIAN_TESTS: >-
+          CORE_TESTS: >-
+            test(=context_manager::history::tests::normalize_adds_missing_output_for_custom_tool_call_is_idempotent) |
             test(=guardian::review_session::tests::encrypted_parent_compaction_requires_original_item_id::legacy_checkpoint) |
             test(=guardian::review_session::tests::encrypted_parent_compaction_requires_original_item_id::thread_owned) |
+            test(/session::tests::annotated_history_uses_explicit_model_without_a_step::/) |
+            test(=session::tests::mail_publication_tests::record_inter_agent_communication_sets_turn_id_in_rollout_and_resume) |
+            test(/suite::client::bedrock_function_continuation_replays_assistant_commentary::/) |
+            test(/suite::critical_path_runtime::spawned_child_has_independent_timing_and_parent_wait_is_tools::/) |
+            test(/suite::cyber_access_program::saved_daybreak_rejection_records_child_input::/) |
+            test(=suite::cyber_access_program::saved_daybreak_uses_existing_websocket_requests) |
             test(=suite::guardian_authorization::guardian_revalidates_owning_session_before_allow::compaction_promotes_policy) |
             test(=suite::guardian_authorization::guardian_revalidates_owning_session_before_allow::migration_user_instruction) |
             test(=suite::guardian_authorization::guardian_revalidates_owning_session_before_allow::migration_verified_answer) |
@@ -83,7 +90,11 @@ jobs:
             test(=suite::guardian_review::guardian_custom_gateway_selects_reviewer_by_catalog_origin::configured_reviewer) |
             test(=suite::guardian_review::guardian_refreshes_missing_default_reviewer_once::refresh_precedes_checkpoint_compatibility) |
             test(=suite::guardian_subagent_authorization::guardian_subagent_review_preserves_late_root_user_authorization::migrating_complete_answer) |
-            test(=suite::guardian_subagent_authorization::guardian_subagent_review_preserves_late_root_user_authorization::migrating_oversized_answer)
+            test(=suite::guardian_subagent_authorization::guardian_subagent_review_preserves_late_root_user_authorization::migrating_oversized_answer) |
+            test(/suite::request_plugin_install::catalog_plugin_recommendations_use_receiving_model::/) |
+            test(=suite::scenarios::agent_message_board::http::http_board_is_shared_with_children::config) |
+            test(=suite::scenarios::agent_message_board::http::http_board_is_shared_with_children::plugin) |
+            test(=suite::skills_extension::production_turn_keeps_rebalanced_catalogs_stable_after_compaction_and_resume)
         run: |
           bin_dir="$CARGO_TARGET_DIR/$RUST_TARGET/debug"
           env \
@@ -94,7 +105,7 @@ jobs:
             just test --locked --target "$RUST_TARGET" -p codex-core \
               --retries 0 --test-threads 2 --no-tests fail \
               --failure-output never --success-output never \
-              --status-level pass --final-status-level none -E "$GUARDIAN_TESTS"
+              --status-level pass --final-status-level none -E "$CORE_TESTS"
       - name: Verify hook serialization
         if: ${{ !cancelled() && steps.companions.outcome == 'success' }}
         run: |
