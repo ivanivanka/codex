@@ -1,0 +1,105 @@
+name: Guardian compatibility
+on:
+  push:
+    branches: [test/core-guardian-comparison]
+
+permissions:
+  contents: read
+
+jobs:
+  guardian:
+    name: Guardian tests (${{ matrix.revision }})
+    if: github.repository == 'ivanivanka/codex'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - revision: baseline
+            commit: e64d808afebb2f50212c1c5d4e84c7d202db894d
+          - revision: candidate
+            commit: e14e4bb8b3a373343acb61c7ab86e5f7a7b55866
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      RUST_TARGET: x86_64-unknown-linux-gnu
+    defaults:
+      run:
+        shell: bash
+        working-directory: codex-rs
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - name: Verify source revision
+        env:
+          EXPECTED_COMMIT: ${{ matrix.commit }}
+        run: |
+          actual_commit="$(git rev-parse HEAD)"
+          test "$actual_commit" = "$EXPECTED_COMMIT"
+          git log -1 --format=%H
+      - uses: ./.github/actions/setup-ci
+      - name: Install Linux native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582
+        with:
+          toolchain: 1.99.1
+          targets: ${{ env.RUST_TARGET }}
+          components: rustfmt, rust-src, clippy
+      - uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29
+        with:
+          tool: cargo-nextest@0.9.146
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: ${{ env.RUST_TARGET }}
+      - name: Build companion binaries
+        id: companions
+        run: |
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "$RUST_TARGET"
+          cargo build --locked --target "$RUST_TARGET" \
+            -p codex-cli --bin codex \
+            -p codex-code-mode-host --bin codex-code-mode-host \
+            -p codex-linux-sandbox --bin codex-linux-sandbox \
+            -p codex-message-board-mcp --bin codex-message-board-mcp
+      - name: Run Guardian tests
+        env:
+          GUARDIAN_TESTS: >-
+            test(=guardian::review_session::tests::encrypted_parent_compaction_requires_original_item_id::legacy_checkpoint) |
+            test(=guardian::review_session::tests::encrypted_parent_compaction_requires_original_item_id::thread_owned) |
+            test(=suite::guardian_authorization::guardian_revalidates_owning_session_before_allow::compaction_promotes_policy) |
+            test(=suite::guardian_authorization::guardian_revalidates_owning_session_before_allow::migration_user_instruction) |
+            test(=suite::guardian_authorization::guardian_revalidates_owning_session_before_allow::migration_verified_answer) |
+            test(=suite::guardian_context_budget::independent_review_preserves_oversized_instruction_order) |
+            test(=suite::guardian_authorization_refresh::guardian_refreshes_subagent_authorization::root_history_reset) |
+            test(=suite::guardian_context_budget::review_respects_complete_context_budget::compaction_service_error_does_not_request_user_approval) |
+            test(=suite::guardian_review::guardian_custom_gateway_selects_reviewer_by_catalog_origin::advertised_reviewer) |
+            test(=suite::guardian_review::guardian_custom_gateway_selects_reviewer_by_catalog_origin::configured_reviewer) |
+            test(=suite::guardian_review::guardian_refreshes_missing_default_reviewer_once::refresh_precedes_checkpoint_compatibility) |
+            test(=suite::guardian_subagent_authorization::guardian_subagent_review_preserves_late_root_user_authorization::migrating_complete_answer) |
+            test(=suite::guardian_subagent_authorization::guardian_subagent_review_preserves_late_root_user_authorization::migrating_oversized_answer)
+        run: |
+          bin_dir="$CARGO_TARGET_DIR/$RUST_TARGET/debug"
+          env \
+            "CARGO_BIN_EXE_codex=$bin_dir/codex" \
+            "CARGO_BIN_EXE_codex_code_mode_host=$bin_dir/codex-code-mode-host" \
+            "CARGO_BIN_EXE_codex_linux_sandbox=$bin_dir/codex-linux-sandbox" \
+            "CARGO_BIN_EXE_codex_message_board_mcp=$bin_dir/codex-message-board-mcp" \
+            just test --locked --target "$RUST_TARGET" -p codex-core \
+              --retries 0 --test-threads 2 --no-tests fail \
+              --failure-output never --success-output never \
+              --status-level pass --final-status-level none -E "$GUARDIAN_TESTS"
+      - name: Verify hook serialization
+        if: ${{ !cancelled() && steps.companions.outcome == 'success' }}
+        run: |
+          just test --locked --target "$RUST_TARGET" -p codex-hooks \
+            --retries 0 --test-threads 2 --no-tests fail \
+            --failure-output never --success-output never \
+            --status-level pass --final-status-level none \
+            -E 'test(=schema::tests::generated_hook_schemas_match_fixtures) | test(=events::user_prompt_submit::tests::quota_recovery_route_serializes_account_id_only_if_known)'
