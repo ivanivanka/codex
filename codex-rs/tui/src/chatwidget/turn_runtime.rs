@@ -638,6 +638,7 @@ impl ChatWidget {
             self.routed_turn_model = Some(model);
             self.routed_turn_model_provider = model_provider;
             self.routed_turn_reasoning_effort = effort;
+            self.sync_backend_banner_view();
             self.refresh_status_surfaces();
             self.add_to_history(history_cell::new_agentroute_route_event(message));
             self.request_redraw();

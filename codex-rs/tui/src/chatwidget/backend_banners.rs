@@ -396,6 +396,20 @@ impl ChatWidget {
             if banner.banner_type == LUNA_RESERVE_BANNER {
                 return !self.backend_banner_state.dismissed;
             }
+            // The shared ChatGPT account can report a billing limit during an API-routed turn.
+            if self.routed_turn_model.is_some()
+                && !self
+                    .routed_turn_model_provider
+                    .as_deref()
+                    .is_some_and(|id| {
+                        self.config.model_providers.get(id).is_some_and(|provider| {
+                            provider.requires_openai_auth
+                                && provider.supports_codex_backend_routes()
+                        })
+                    })
+            {
+                return false;
+            }
             // Explicit fallback payloads describe the selected replacement, not a pending switch.
             let matches_selected_model = match banner.blocked_model_slug.as_deref() {
                 Some(blocked) if !banner.fallback_model_slugs.is_empty() => {

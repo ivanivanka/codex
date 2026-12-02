@@ -26,6 +26,41 @@ fn banner_response(
 }
 
 #[tokio::test]
+async fn subscription_billing_banner_follows_routed_provider() {
+    let (mut chat, _events, _ops) = make_chatwidget_manual_with_auth(
+        Some("test-model-a"),
+        /*has_chatgpt_account*/ true,
+        /*has_codex_backend_auth*/ true,
+        FrameRequester::test_dummy(),
+    )
+    .await;
+    let title = "You're out of Codex messages";
+    let mut response = banner_response(
+        None,
+        json!([
+            {"action":"add_credits","label":"Add Credits"},
+            {"action":"reset_usage","label":"Reset usage"}
+        ]),
+    );
+    response.rate_limit_upsell = Some(json!({
+        "banner_type": "pro_rate_limit_reached",
+        "title": title,
+        "description": "Your rate limit resets on {time}.",
+        "ctas": response.rate_limit_upsell.as_ref().unwrap()["ctas"],
+    }));
+    chat.update_backend_banner(&response);
+    assert!(render_bottom_popup(&chat, /*width*/ 70).contains(title));
+
+    chat.on_warning("◆ MODEL ROUTE · SMART → test-model-a · backend azure/agentroute-azure");
+    assert!(!render_bottom_popup(&chat, /*width*/ 70).contains(title));
+    chat.update_backend_banner(&response);
+    assert!(!render_bottom_popup(&chat, /*width*/ 70).contains(title));
+
+    chat.on_warning("◆ MODEL ROUTE · SMART → test-model-a · backend gpt/openai");
+    assert!(render_bottom_popup(&chat, /*width*/ 70).contains(title));
+}
+
+#[tokio::test]
 async fn backend_banner_presentation_and_cta_do_not_imply_recovery() {
     for presentation in [None, Some("inline"), Some("dismissible")] {
         let (mut chat, mut rx, _ops) = make_chatwidget_manual(Some("test-model-a")).await;
